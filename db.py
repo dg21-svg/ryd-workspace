@@ -1,6 +1,7 @@
 import sqlite3
 from contextlib import contextmanager
 from typing import Optional
+from security import validate_add_person, validate_add_identifier
 
 DB_PATH = "takedown.db"
 
@@ -38,6 +39,11 @@ def get_person(person_id: int):
         return conn.execute("SELECT * FROM person WHERE id = ?", (person_id,)).fetchone()
 
 def add_person(legal_name: str, residency_country: str, residency_region: Optional[str] = None, timezone: str = "UTC"):
+    # Validate inputs
+    legal_name, residency_country, residency_region, timezone = validate_add_person(
+        legal_name, residency_country, residency_region, timezone
+    )
+
     with get_db() as conn:
         from datetime import datetime
         now = datetime.utcnow().isoformat() + "Z"
@@ -49,6 +55,9 @@ def add_person(legal_name: str, residency_country: str, residency_region: Option
         return cursor.lastrowid
 
 def add_identifier(person_id: int, kind: str, value: str):
+    # Validate inputs
+    person_id, kind, value = validate_add_identifier(person_id, kind, value)
+
     with get_db() as conn:
         normalized = value.lower().strip()
         cursor = conn.execute(
@@ -67,7 +76,7 @@ def get_summary(person_id: int):
     with get_db() as conn:
         person = conn.execute("SELECT * FROM person WHERE id = ?", (person_id,)).fetchone()
         identifiers = conn.execute("SELECT * FROM identifier WHERE person_id = ?", (person_id,)).fetchall()
-        listings = conn.execute("SELECT * FROM listing WHERE person_id = ?", (person_id,)).fetchall()
+        listings = conn.execute("SELECT l.*, b.name as broker_name FROM listing l LEFT JOIN broker b ON l.broker_id = b.id WHERE l.person_id = ?", (person_id,)).fetchall()
         resolved = conn.execute("SELECT COUNT(*) as cnt FROM listing WHERE person_id = ? AND status = 'resolved'", (person_id,)).fetchone()
         return {
             "person": person,
