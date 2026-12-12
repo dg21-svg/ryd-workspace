@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 import http.server
+import socket
 import urllib.parse
 from db import *
 from reports import report_person_summary, report_action_items
 from scraper import search_person
 from auth import verify_session, create_session, verify_login, invalidate_session
 from notifications import notify_listing_resolved, notify_listing_found, notify_scan_complete
+
+class ReuseAddrHTTPServer(http.server.HTTPServer):
+    def server_bind(self):
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        super().server_bind()
 
 class TakedownHandler(http.server.BaseHTTPRequestHandler):
 
@@ -586,8 +592,7 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         pass  # silence logging
 
 def run_server(port=8080):
-    server = http.server.HTTPServer(('0.0.0.0', port), TakedownHandler)
-    server.setsockopt(1, 15, 1)  # SO_REUSEADDR to avoid port binding issues
+    server = ReuseAddrHTTPServer(('0.0.0.0', port), TakedownHandler)
     print(f"🌐 Takedown tracker web UI running at http://localhost:{port}")
     print(f"   Dashboard: http://localhost:{port}/")
     try:

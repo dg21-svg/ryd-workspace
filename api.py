@@ -2,10 +2,16 @@
 """Minimal JSON REST API using stdlib http.server."""
 import http.server
 import json
+import socket
 import urllib.parse
 from db import *
 from reports import report_person_summary, report_action_items
 from security import validate_add_person, validate_add_identifier
+
+class ReuseAddrHTTPServer(http.server.HTTPServer):
+    def server_bind(self):
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        super().server_bind()
 
 class APIHandler(http.server.BaseHTTPRequestHandler):
 
@@ -221,8 +227,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
 
 def run_api(port=8081):
     """Run API server."""
-    server = http.server.HTTPServer(('0.0.0.0', port), APIHandler)
-    server.setsockopt(1, 15, 1)  # SO_REUSEADDR to avoid port binding issues
+    server = ReuseAddrHTTPServer(('0.0.0.0', port), APIHandler)
     print(f"🌐 Takedown Tracker API running at http://localhost:{port}")
     print(f"   Documentation:")
     print(f"     GET  /api/people                    - List people")
