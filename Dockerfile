@@ -9,15 +9,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy application files
 COPY *.py ./
+COPY run.sh ./
 
-# Initialize database
-RUN python3 -c "from db import init_db; init_db()" || true
+# Make run script executable
+RUN chmod +x /app/run.sh
 
 # Expose ports
 EXPOSE 8080 8081
 
-# Run servers and scanner
-RUN echo '#!/bin/sh' > /app/run.sh && \
-    echo 'python3 web.py & python3 api.py & python3 scanner.py; wait' >> /app/run.sh && \
-    chmod +x /app/run.sh
 CMD ["/app/run.sh"]
