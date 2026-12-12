@@ -222,6 +222,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
 def run_api(port=8081):
     """Run API server."""
     server = http.server.HTTPServer(('0.0.0.0', port), APIHandler)
+    server.setsockopt(1, 15, 1)  # SO_REUSEADDR to avoid port binding issues
     print(f"🌐 Takedown Tracker API running at http://localhost:{port}")
     print(f"   Documentation:")
     print(f"     GET  /api/people                    - List people")

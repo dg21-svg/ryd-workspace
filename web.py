@@ -587,6 +587,7 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
 
 def run_server(port=8080):
     server = http.server.HTTPServer(('0.0.0.0', port), TakedownHandler)
+    server.setsockopt(1, 15, 1)  # SO_REUSEADDR to avoid port binding issues
     print(f"🌐 Takedown tracker web UI running at http://localhost:{port}")
     print(f"   Dashboard: http://localhost:{port}/")
     try:
