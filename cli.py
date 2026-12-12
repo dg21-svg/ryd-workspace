@@ -7,12 +7,20 @@ from scraper import search_person, search_identifier
 from reports import report_person_summary, report_broker_coverage, report_identifier_status, report_csv_listings, report_action_items
 
 def cmd_list_people(args):
-    people = list_people(active_only=not args.all)
+    limit = args.limit if hasattr(args, 'limit') and args.limit else 100
+    offset = (args.page - 1) * limit if hasattr(args, 'page') and args.page else 0
+
+    people = list_people(active_only=not args.all, limit=limit, offset=offset)
+    total = count_people(active_only=not args.all)
+
     for p in people:
         status = "active" if p["active"] else "inactive"
         print(f"[{p['id']}] {p['legal_name']} ({p['residency_country']}) - {status}")
         if args.verbose:
             print(f"    Timezone: {p['timezone']}, Mode: {p['anonymity_mode']}")
+
+    page = (offset // limit) + 1 if limit else 1
+    print(f"\n({len(people)} of {total} total) Page {page}")
 
 def cmd_list_brokers(args):
     brokers = list_brokers()
@@ -178,6 +186,8 @@ def main():
     list_people_parser = subparsers.add_parser("people", help="List people")
     list_people_parser.add_argument("--all", action="store_true", help="Include inactive")
     list_people_parser.add_argument("-v", "--verbose", action="store_true")
+    list_people_parser.add_argument("--page", type=int, default=1, help="Page number (default: 1)")
+    list_people_parser.add_argument("--limit", type=int, default=100, help="Items per page (default: 100)")
     list_people_parser.set_defaults(func=cmd_list_people)
 
     # List brokers
