@@ -546,11 +546,20 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         password = params.get('password', [''])[0]
 
         if verify_login(username, password):
-            token = create_session(username)
-            self.send_response(302)
-            self.send_header('Location', '/')
-            self.set_session_cookie(token)
-            self.end_headers()
+            try:
+                token = create_session(username)
+                self.send_response(302)
+                self.send_header('Location', '/')
+                self.set_session_cookie(token)
+                self.end_headers()
+            except Exception as e:
+                print(f"ERROR in create_session: {type(e).__name__}: {e}", flush=True)
+                import traceback
+                traceback.print_exc()
+                self.send_response(500)
+                self.send_header('Content-type', 'text/plain')
+                self.end_headers()
+                self.wfile.write(f"Server error: {e}".encode())
         else:
             content = """<!DOCTYPE html>
 <html>
