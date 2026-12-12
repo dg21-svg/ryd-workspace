@@ -19,9 +19,9 @@ BROKERS = [
     ("Pipl", "EU", "https://pipl.com/"),
 ]
 
-def init_db():
+def init_db(interactive=True):
     """Create fresh database with schema."""
-    if input(f"Reinitialize {DB_PATH}? (y/N): ").lower() != 'y':
+    if interactive and input(f"Reinitialize {DB_PATH}? (y/N): ").lower() != 'y':
         print("Cancelled.")
         return
 
@@ -252,14 +252,144 @@ def show_summary(conn):
     print(f"   Brokers: {brokers}")
     print(f"   Listings: {listings}")
 
+def init_db_silent():
+    """Initialize database non-interactively (for Docker startup)."""
+    import os
+    if os.path.exists(DB_PATH):
+        return  # DB already exists, don't reinit
+
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    # Create tables
+    cursor.execute("""
+    CREATE TABLE person (
+      id INTEGER PRIMARY KEY,
+      legal_name TEXT NOT NULL,
+      residency_country TEXT NOT NULL,
+      residency_region TEXT,
+      timezone TEXT NOT NULL DEFAULT 'UTC',
+      cadence_hours INTEGER NOT NULL DEFAULT 168,
+      anonymity_mode TEXT NOT NULL DEFAULT 'dedicated'
+        CHECK (anonymity_mode IN ('dedicated', 'personal', 'max')),
+      household_scope INTEGER NOT NULL DEFAULT 0,
+      relationship TEXT NOT NULL DEFAULT 'self',
+      consent_basis TEXT NOT NULL DEFAULT 'self',
+      active INTEGER NOT NULL DEFAULT 1,
+      drop_filed INTEGER NOT NULL DEFAULT 0,
+      intake_complete INTEGER NOT NULL DEFAULT 0,
+      created_at_utc TEXT NOT NULL,
+      notes TEXT
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TABLE identifier (
+      id INTEGER PRIMARY KEY,
+      person_id INTEGER NOT NULL REFERENCES person(id),
+      kind TEXT NOT NULL,
+      value TEXT NOT NULL,
+      normalized TEXT NOT NULL,
+      scan INTEGER NOT NULL DEFAULT 1,
+      notes TEXT,
+      UNIQUE (person_id, kind, normalized)
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TABLE config (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TABLE session (
+      token TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      created_at_utc TEXT NOT NULL
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TABLE broker (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      family TEXT,
+      optout_url TEXT,
+      channel TEXT,
+      operator_region TEXT NOT NULL DEFAULT 'UNKNOWN'
+        CHECK (operator_region IN ('NA', 'SA', 'EU', 'AF', 'AS', 'OC', 'UNKNOWN')),
+      notes TEXT
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TABLE listing (
+      id INTEGER PRIMARY KEY,
+      person_id INTEGER NOT NULL REFERENCES person(id),
+      broker_id INTEGER REFERENCES broker(id),
+      url TEXT NOT NULL,
+      found_via TEXT,
+      pii_shown TEXT,
+      status TEXT NOT NULL DEFAULT 'found'
+        CHECK (status IN (
+          'found', 'filed', 'pending_verify', 'pending_drop',
+          'gone', 'leftover', 'blocked'
+        )),
+      email_used TEXT,
+      request_id TEXT,
+      created_at_utc TEXT NOT NULL,
+      updated_at_utc TEXT NOT NULL,
+      UNIQUE (person_id, url)
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TABLE listing_status_event (
+      id INTEGER PRIMARY KEY,
+      listing_id INTEGER NOT NULL REFERENCES listing(id),
+      status TEXT NOT NULL,
+      occurred_at_utc TEXT NOT NULL
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TRIGGER listing_status_insert
+    AFTER INSERT ON listing
+    BEGIN
+      INSERT INTO listing_status_event (listing_id, status, occurred_at_utc)
+      VALUES (NEW.id, NEW.status, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+    END
+    """)
+
+    cursor.execute("""
+    CREATE TRIGGER listing_status_update
+    AFTER UPDATE OF status ON listing
+    WHEN NEW.status != OLD.status
+    BEGIN
+      INSERT INTO listing_status_event (listing_id, status, occurred_at_utc)
+      VALUES (NEW.id, NEW.status, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+    END
+    """)
+
+    cursor.execute("""
+    CREATE INDEX idx_listing_status ON listing(person_id, status)
+    """)
+
+    conn.commit()
+    conn.close()
+    print("✓ Database initialized")
+
 if __name__ == '__main__':
     try:
-        conn = init_db()
-        add_brokers(conn)
-        add_test_people(conn)
-        add_sample_listings(conn)
-        show_summary(conn)
-        conn.close()
+        conn = init_db(interactive=True)
+        if conn:
+            add_brokers(conn)
+            add_test_people(conn)
+            add_sample_listings(conn)
+            show_summary(conn)
+            conn.close()
         print("\n✓ Setup complete! Run: python3 cli.py --help")
     except Exception as e:
         print(f"✗ Error: {e}", file=sys.stderr)

@@ -1,6 +1,6 @@
 #!/bin/sh
 echo "Initializing database..."
-python3 setup.py
+python3 -c "from setup import init_db_silent; init_db_silent()"
 echo "Starting services..."
 fuser -k 8080/tcp 2>/dev/null
 fuser -k 8081/tcp 2>/dev/null
