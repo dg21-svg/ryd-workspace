@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+import http.server
+import urllib.parse
+from db import *
+from reports import report_person_summary, report_action_items
+from scraper import search_person
+
+class TakedownHandler(http.server.BaseHTTPRequestHandler):
+
+    def html_header(self, title="Takedown Tracker"):
+        return f"""<!DOCTYPE html>
+<html>
+<head>
+    <title>{title}</title>
+    <style>
+        body {{ font-family: system-ui; max-width: 1200px; margin: 0 auto; padding: 20px; background: #f5f5f5; }}
+        h1 {{ color: #333; border-bottom: 2px solid #0066cc; padding-bottom: 10px; }}
+        a {{ color: #0066cc; text-decoration: none; }}
+        a:hover {{ text-decoration: underline; }}
+        nav {{ background: white; padding: 10px; border-radius: 5px; margin-bottom: 20px; }}
+        nav a {{ margin-right: 15px; }}
+        .card {{ background: white; padding: 15px; border-radius: 5px; margin-bottom: 15px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }}
+        input, select, textarea {{ padding: 8px; margin: 5px 0; border: 1px solid #ddd; border-radius: 3px; width: 100%; max-width: 400px; box-sizing: border-box; }}
+        button {{ background: #0066cc; color: white; padding: 10px 20px; border: none; border-radius: 3px; cursor: pointer; margin-top: 10px; }}
+        button:hover {{ background: #0052a3; }}
+        table {{ width: 100%; border-collapse: collapse; }}
+        th, td {{ padding: 10px; text-align: left; border-bottom: 1px solid #ddd; }}
+        th {{ background: #f0f0f0; font-weight: bold; }}
+        .status-found {{ color: #cc0000; }}
+        .status-resolved {{ color: #00cc00; }}
+        .status-pending {{ color: #ff9900; }}
+        .alert {{ background: #fff3cd; border: 1px solid #ffc107; padding: 10px; border-radius: 3px; margin: 10px 0; }}
+    </style>
+</head>
+<body>
+    <h1>📋 Takedown Tracker</h1>
+    <nav>
+        <a href="/">Dashboard</a>
+        <a href="/people">People</a>
+        <a href="/brokers">Brokers</a>
+        <a href="/listings">Listings</a>
+        <a href="/actions">Actions</a>
+    </nav>
+"""
+
+    def html_footer(self):
+        return "</body></html>"
+
+    def render(self, content):
+        self.send_response(200)
+        self.send_header('Content-type', 'text/html; charset=utf-8')
+        self.end_headers()
+        self.wfile.write(content.encode('utf-8'))
+
+    def do_GET(self):
+        path = self.path.split('?')[0]
+
+        if path == '/':
+            self.dashboard()
+        elif path == '/people':
+            self.list_people()
+        elif path == '/people/add':
+            self.add_person_form()
+        elif path == '/brokers':
+            self.list_brokers()
+        elif path == '/listings':
+            self.list_listings()
+        elif path == '/actions':
+            self.action_items()
+        elif path.startswith('/person/'):
+            person_id = int(path.split('/')[-1])
+            self.view_person(person_id)
+        elif path.startswith('/scan/'):
+            person_id = int(path.split('/')[-1])
+            self.scan_person_page(person_id)
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+    def do_POST(self):
+        content_length = int(self.headers.get('Content-Length', 0))
+        body = self.rfile.read(content_length).decode('utf-8')
+        params = urllib.parse.parse_qs(body)
+
+        if self.path == '/people/add':
+            self.handle_add_person(params)
+        elif self.path.startswith('/person/') and '/identifier/add' in self.path:
+            person_id = int(self.path.split('/')[2])
+            self.handle_add_identifier(person_id, params)
+        elif self.path.startswith('/listing/resolve/'):
+            listing_id = int(self.path.split('/')[-1])
+            self.handle_resolve_listing(listing_id, params)
+        elif self.path.startswith('/scan/'):
+            person_id = int(self.path.split('/')[-1])
+            self.handle_scan(person_id, params)
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+    def dashboard(self):
+        with get_db() as conn:
+            people_count = conn.execute("SELECT COUNT(*) as cnt FROM person WHERE active = 1").fetchone()['cnt']
+            listings_count = conn.execute("SELECT COUNT(*) as cnt FROM listing").fetchone()['cnt']
+            resolved_count = conn.execute("SELECT COUNT(*) as cnt FROM listing WHERE status = 'gone'").fetchone()['cnt']
+
+        content = self.html_header("Dashboard")
+        content += f"""
+    <div class="card">
+        <h2>Overview</h2>
+        <table>
+            <tr>
+                <td><strong>Active People:</strong></td>
+                <td>{people_count}</td>
+            </tr>
+            <tr>
+                <td><strong>Total Listings Found:</strong></td>
+                <td>{listings_count}</td>
+            </tr>
+            <tr>
+                <td><strong>Resolved:</strong></td>
+                <td>{resolved_count}</td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="card">
+        <h2>Quick Actions</h2>
+        <ul>
+            <li><a href="/people">View all people</a></li>
+            <li><a href="/people/add">Add new person</a></li>
+            <li><a href="/actions">View pending actions</a></li>
+        </ul>
+    </div>
+"""
+        content += self.html_footer()
+        self.render(content)
+
+    def list_people(self):
+        people = list_people(active_only=True)
+
+        content = self.html_header("People")
+        content += "<div class='card'><h2>People</h2>"
+        content += f"<a href='/people/add'><button>+ Add Person</button></a>"
+        content += "<table><tr><th>Name</th><th>Country</th><th>Mode</th><th>Action</th></tr>"
+
+        for p in people:
+            content += f"<tr><td><a href='/person/{p['id']}'>{p['legal_name']}</a></td><td>{p['residency_country']}</td><td>{p['anonymity_mode']}</td><td><a href='/person/{p['id']}'>View</a></td></tr>"
+
+        content += "</table></div>"
+        content += self.html_footer()
+        self.render(content)
+
+    def add_person_form(self):
+        content = self.html_header("Add Person")
+        content += """
+    <div class="card">
+        <h2>Add New Person</h2>
+        <form method="POST" action="/people/add">
+            <div>
+                <label>Legal Name:</label>
+                <input type="text" name="name" required>
+            </div>
+            <div>
+                <label>Country (ISO 2):</label>
+                <input type="text" name="country" required maxlength="2">
+            </div>
+            <div>
+                <label>Region/State:</label>
+                <input type="text" name="region">
+            </div>
+            <div>
+                <label>Timezone:</label>
+                <input type="text" name="timezone" value="UTC">
+            </div>
+            <button type="submit">Add Person</button>
+        </form>
+    </div>
+"""
+        content += self.html_footer()
+        self.render(content)
+
+    def view_person(self, person_id):
+        person = get_person(person_id)
+        if not person:
+            self.send_response(404)
+            self.end_headers()
+            return
+
+        summary = get_summary(person_id)
+
+        content = self.html_header(person['legal_name'])
+        content += f"""
+    <div class="card">
+        <h2>{person['legal_name']}</h2>
+        <p><strong>Country:</strong> {person['residency_country']}</p>
+        <p><strong>Mode:</strong> {person['anonymity_mode']}</p>
+        <p><strong>Timezone:</strong> {person['timezone']}</p>
+
+        <h3>Identifiers ({len(summary['identifiers'])})</h3>
+        <table>
+            <tr><th>Type</th><th>Value</th></tr>
+"""
+        for ident in summary['identifiers']:
+            content += f"<tr><td>{ident['kind']}</td><td>{ident['value']}</td></tr>"
+
+        content += """
+        </table>
+        <form method="POST" action="/person/{}/identifier/add" style="margin-top: 10px;">
+            <input type="text" name="kind" placeholder="Kind (email/phone/ssn)" required>
+            <input type="text" name="value" placeholder="Value" required>
+            <button type="submit">Add Identifier</button>
+        </form>
+
+        <h3>Listings ({} found, {} resolved)</h3>
+""".format(person_id, summary['listings_total'], summary['listings_resolved'])
+
+        if summary['listings']:
+            content += "<table><tr><th>Broker</th><th>URL</th><th>Status</th><th>Action</th></tr>"
+            for listing in summary['listings']:
+                content += f"<tr><td>{listing['broker_name']}</td><td><a href='{listing['url']}'>{listing['url'][:50]}...</a></td><td>{listing['status']}</td>"
+                if listing['status'] != 'gone':
+                    content += f"<td><a href='/listing/resolve/{listing['id']}'>Resolve</a></td>"
+                content += "</tr>"
+            content += "</table>"
+
+        content += f"""
+        <a href="/scan/{person_id}"><button style="margin-top: 10px;">🔍 Scan Brokers</button></a>
+    </div>
+"""
+        content += self.html_footer()
+        self.render(content)
+
+    def scan_person_page(self, person_id):
+        person = get_person(person_id)
+        if not person:
+            self.send_response(404)
+            self.end_headers()
+            return
+
+        content = self.html_header(f"Scan {person['legal_name']}")
+        content += f"""
+    <div class="card">
+        <h2>Scan {person['legal_name']}</h2>
+        <form method="POST" action="/scan/{person_id}">
+            <p>This will search for this person's identifiers across all data brokers.</p>
+            <button type="submit">Start Scan</button>
+        </form>
+        <p><a href="/person/{person_id}">← Back to person</a></p>
+    </div>
+"""
+        content += self.html_footer()
+        self.render(content)
+
+    def list_brokers(self):
+        brokers = list_brokers()
+
+        content = self.html_header("Data Brokers")
+        content += "<div class='card'><h2>Data Brokers</h2>"
+        content += "<table><tr><th>Name</th><th>Region</th><th>Optout URL</th></tr>"
+
+        for b in brokers:
+            content += f"<tr><td>{b['name']}</td><td>{b['operator_region']}</td>"
+            if b['optout_url']:
+                content += f"<td><a href='{b['optout_url']}'>Link</a></td>"
+            else:
+                content += "<td>-</td>"
+            content += "</tr>"
+
+        content += "</table></div>"
+        content += self.html_footer()
+        self.render(content)
+
+    def list_listings(self):
+        listings = list_listings()
+
+        content = self.html_header("Listings")
+        content += "<div class='card'><h2>All Listings</h2>"
+        content += "<table><tr><th>Person</th><th>Broker</th><th>Status</th><th>URL</th></tr>"
+
+        for l in listings:
+            content += f"<tr><td>{l['legal_name']}</td><td>{l['broker_name']}</td>"
+            status_class = f"status-{l['status']}"
+            content += f"<td class='{status_class}'>{l['status']}</td>"
+            content += f"<td><a href='{l['url']}'>{l['url'][:40]}...</a></td></tr>"
+
+        content += "</table></div>"
+        content += self.html_footer()
+        self.render(content)
+
+    def action_items(self):
+        content = self.html_header("Action Items")
+        content += "<div class='card'>"
+        content += "<h2>Pending Actions</h2>"
+        content += "<pre>" + report_action_items() + "</pre>"
+        content += "</div>"
+        content += self.html_footer()
+        self.render(content)
+
+    def handle_add_person(self, params):
+        name = params.get('name', [''])[0]
+        country = params.get('country', [''])[0]
+        region = params.get('region', [''])[0]
+        timezone = params.get('timezone', ['UTC'])[0]
+
+        if name and country:
+            person_id = add_person(name, country, region or None, timezone)
+            self.send_response(302)
+            self.send_header('Location', f'/person/{person_id}')
+            self.end_headers()
+        else:
+            self.send_response(400)
+            self.end_headers()
+
+    def handle_add_identifier(self, person_id, params):
+        kind = params.get('kind', [''])[0]
+        value = params.get('value', [''])[0]
+
+        if kind and value:
+            add_identifier(person_id, kind, value)
+            self.send_response(302)
+            self.send_header('Location', f'/person/{person_id}')
+            self.end_headers()
+        else:
+            self.send_response(400)
+            self.end_headers()
+
+    def handle_resolve_listing(self, listing_id, params):
+        update_listing_status(listing_id, 'gone')
+        self.send_response(302)
+        self.send_header('Location', '/')
+        self.end_headers()
+
+    def handle_scan(self, person_id, params):
+        search_person(person_id)
+        self.send_response(302)
+        self.send_header('Location', f'/person/{person_id}')
+        self.end_headers()
+
+    def log_message(self, format, *args):
+        pass  # silence logging
+
+def run_server(port=8080):
+    server = http.server.HTTPServer(('localhost', port), TakedownHandler)
+    print(f"🌐 Takedown tracker web UI running at http://localhost:{port}")
+    print(f"   Dashboard: http://localhost:{port}/")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down...")
+        server.shutdown()
+
+if __name__ == '__main__':
+    run_server()
