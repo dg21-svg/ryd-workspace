@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: takedown-tracker-web
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: PORT
+        value: 8080
+      - key: TAKEDOWN_PASSWORD
+        sync: false
+    autoDeploy: true
+
+  - type: background_worker
+    name: takedown-tracker-scanner
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerCommand: python3 scanner.py
+    plan: free
+    envVars:
+      - key: TAKEDOWN_PASSWORD
+        sync: false
+    autoDeploy: true
