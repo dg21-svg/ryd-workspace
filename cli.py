@@ -2,6 +2,7 @@
 import argparse
 import sys
 from db import *
+from scraper import search_person, search_identifier
 
 def cmd_list_people(args):
     people = list_people(active_only=not args.all)
@@ -55,6 +56,12 @@ def cmd_resolve(args):
     update_listing_status(args.listing_id, 'resolved')
     print(f"Marked listing #{args.listing_id} as resolved")
 
+def cmd_scan(args):
+    search_person(args.person_id)
+
+def cmd_scan_id(args):
+    search_identifier(args.person_id, args.identifier_id)
+
 def main():
     parser = argparse.ArgumentParser(description="Takedown request tracker")
     subparsers = parser.add_subparsers(dest="command", help="Commands")
@@ -98,6 +105,17 @@ def main():
     resolve_parser = subparsers.add_parser("resolve", help="Mark listing as resolved")
     resolve_parser.add_argument("listing_id", type=int)
     resolve_parser.set_defaults(func=cmd_resolve)
+
+    # Scan person
+    scan_parser = subparsers.add_parser("scan", help="Search person across data brokers")
+    scan_parser.add_argument("person_id", type=int)
+    scan_parser.set_defaults(func=cmd_scan)
+
+    # Scan identifier
+    scan_id_parser = subparsers.add_parser("scan-id", help="Search single identifier")
+    scan_id_parser.add_argument("person_id", type=int)
+    scan_id_parser.add_argument("identifier_id", type=int)
+    scan_id_parser.set_defaults(func=cmd_scan_id)
 
     args = parser.parse_args()
     if hasattr(args, "func"):
