@@ -58,7 +58,7 @@ def init_db(interactive=True):
     """)
 
     cursor.execute("""
-    CREATE TABLE identifier (
+    CREATE TABLE IF NOT EXISTS identifier (
       id INTEGER PRIMARY KEY,
       person_id INTEGER NOT NULL REFERENCES person(id),
       kind TEXT NOT NULL,
@@ -71,14 +71,14 @@ def init_db(interactive=True):
     """)
 
     cursor.execute("""
-    CREATE TABLE config (
+    CREATE TABLE IF NOT EXISTS config (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     )
     """)
 
     cursor.execute("""
-    CREATE TABLE session (
+    CREATE TABLE IF NOT EXISTS session (
       token TEXT PRIMARY KEY,
       username TEXT NOT NULL,
       created_at_utc TEXT NOT NULL
@@ -86,7 +86,7 @@ def init_db(interactive=True):
     """)
 
     cursor.execute("""
-    CREATE TABLE broker (
+    CREATE TABLE IF NOT EXISTS broker (
       id INTEGER PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,
       family TEXT,
@@ -99,7 +99,7 @@ def init_db(interactive=True):
     """)
 
     cursor.execute("""
-    CREATE TABLE listing (
+    CREATE TABLE IF NOT EXISTS listing (
       id INTEGER PRIMARY KEY,
       person_id INTEGER NOT NULL REFERENCES person(id),
       broker_id INTEGER REFERENCES broker(id),
@@ -120,7 +120,7 @@ def init_db(interactive=True):
     """)
 
     cursor.execute("""
-    CREATE TABLE listing_status_event (
+    CREATE TABLE IF NOT EXISTS listing_status_event (
       id INTEGER PRIMARY KEY,
       listing_id INTEGER NOT NULL REFERENCES listing(id),
       status TEXT NOT NULL,
@@ -129,7 +129,7 @@ def init_db(interactive=True):
     """)
 
     cursor.execute("""
-    CREATE TRIGGER listing_status_insert
+    CREATE TRIGGER IF NOT EXISTS listing_status_insert
     AFTER INSERT ON listing
     BEGIN
       INSERT INTO listing_status_event (listing_id, status, occurred_at_utc)
@@ -138,7 +138,7 @@ def init_db(interactive=True):
     """)
 
     cursor.execute("""
-    CREATE TRIGGER listing_status_update
+    CREATE TRIGGER IF NOT EXISTS listing_status_update
     AFTER UPDATE OF status ON listing
     WHEN NEW.status != OLD.status
     BEGIN
@@ -148,7 +148,7 @@ def init_db(interactive=True):
     """)
 
     cursor.execute("""
-    CREATE INDEX idx_listing_status ON listing(person_id, status)
+    CREATE INDEX IF NOT EXISTS idx_listing_status ON listing(person_id, status)
     """)
 
     conn.commit()
@@ -254,16 +254,12 @@ def show_summary(conn):
 
 def init_db_silent():
     """Initialize database non-interactively (for Docker startup)."""
-    import os
-    if os.path.exists(DB_PATH):
-        return  # DB already exists, don't reinit
-
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
 
-    # Create tables
+    # Create tables (IF NOT EXISTS to handle partial databases)
     cursor.execute("""
-    CREATE TABLE person (
+    CREATE TABLE IF NOT EXISTS person (
       id INTEGER PRIMARY KEY,
       legal_name TEXT NOT NULL,
       residency_country TEXT NOT NULL,
@@ -284,7 +280,7 @@ def init_db_silent():
     """)
 
     cursor.execute("""
-    CREATE TABLE identifier (
+    CREATE TABLE IF NOT EXISTS identifier (
       id INTEGER PRIMARY KEY,
       person_id INTEGER NOT NULL REFERENCES person(id),
       kind TEXT NOT NULL,
@@ -297,14 +293,14 @@ def init_db_silent():
     """)
 
     cursor.execute("""
-    CREATE TABLE config (
+    CREATE TABLE IF NOT EXISTS config (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     )
     """)
 
     cursor.execute("""
-    CREATE TABLE session (
+    CREATE TABLE IF NOT EXISTS session (
       token TEXT PRIMARY KEY,
       username TEXT NOT NULL,
       created_at_utc TEXT NOT NULL
@@ -312,7 +308,7 @@ def init_db_silent():
     """)
 
     cursor.execute("""
-    CREATE TABLE broker (
+    CREATE TABLE IF NOT EXISTS broker (
       id INTEGER PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,
       family TEXT,
@@ -325,7 +321,7 @@ def init_db_silent():
     """)
 
     cursor.execute("""
-    CREATE TABLE listing (
+    CREATE TABLE IF NOT EXISTS listing (
       id INTEGER PRIMARY KEY,
       person_id INTEGER NOT NULL REFERENCES person(id),
       broker_id INTEGER REFERENCES broker(id),
@@ -346,7 +342,7 @@ def init_db_silent():
     """)
 
     cursor.execute("""
-    CREATE TABLE listing_status_event (
+    CREATE TABLE IF NOT EXISTS listing_status_event (
       id INTEGER PRIMARY KEY,
       listing_id INTEGER NOT NULL REFERENCES listing(id),
       status TEXT NOT NULL,
@@ -355,7 +351,7 @@ def init_db_silent():
     """)
 
     cursor.execute("""
-    CREATE TRIGGER listing_status_insert
+    CREATE TRIGGER IF NOT EXISTS listing_status_insert
     AFTER INSERT ON listing
     BEGIN
       INSERT INTO listing_status_event (listing_id, status, occurred_at_utc)
@@ -364,7 +360,7 @@ def init_db_silent():
     """)
 
     cursor.execute("""
-    CREATE TRIGGER listing_status_update
+    CREATE TRIGGER IF NOT EXISTS listing_status_update
     AFTER UPDATE OF status ON listing
     WHEN NEW.status != OLD.status
     BEGIN
@@ -374,7 +370,7 @@ def init_db_silent():
     """)
 
     cursor.execute("""
-    CREATE INDEX idx_listing_status ON listing(person_id, status)
+    CREATE INDEX IF NOT EXISTS idx_listing_status ON listing(person_id, status)
     """)
 
     conn.commit()
