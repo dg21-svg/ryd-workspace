@@ -1,0 +1,5 @@
+id,name,country,region,timezone,mode,active
+4,Test User,US,TX,America/Chicago,dedicated,1
+1,David Green,CA,MB,America/Chicago,dedicated,1
+2,Alice Smith,US,NY,America/New_York,dedicated,1
+3,Bob Johnson,GB,England,Europe/London,dedicated,1

@@ -4,10 +4,36 @@ import urllib.parse
 from db import *
 from reports import report_person_summary, report_action_items
 from scraper import search_person
+from auth import verify_session, create_session, verify_login, invalidate_session
 
 class TakedownHandler(http.server.BaseHTTPRequestHandler):
 
-    def html_header(self, title="Takedown Tracker"):
+    def get_session_token(self):
+        """Extract session token from cookies."""
+        cookies = self.headers.get('Cookie', '')
+        for cookie in cookies.split(';'):
+            parts = cookie.strip().split('=')
+            if parts[0] == 'session' and len(parts) == 2:
+                return parts[1]
+        return None
+
+    def check_auth(self):
+        """Check if user is authenticated. Redirect to login if not."""
+        token = self.get_session_token()
+        username = verify_session(token)
+        if not username:
+            self.send_response(302)
+            self.send_header('Location', '/login')
+            self.end_headers()
+            return False
+        return True
+
+    def set_session_cookie(self, token):
+        """Set session cookie in response."""
+        self.send_header('Set-Cookie', f'session={token}; Path=/; Max-Age=86400; HttpOnly')
+
+    def html_header(self, title="Takedown Tracker", authenticated=False):
+        nav_logout = '<a href="/logout" style="float: right;">Logout</a>' if authenticated else ''
         return f"""<!DOCTYPE html>
 <html>
 <head>
@@ -40,6 +66,7 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         <a href="/brokers">Brokers</a>
         <a href="/listings">Listings</a>
         <a href="/actions">Actions</a>
+        {nav_logout}
     </nav>
 """
 
@@ -54,6 +81,18 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split('?')[0]
+
+        # Login and logout don't need auth
+        if path == '/login':
+            self.login_form()
+            return
+        elif path == '/logout':
+            self.logout()
+            return
+
+        # All other routes require authentication
+        if not self.check_auth():
+            return
 
         if path == '/':
             self.dashboard()
@@ -82,6 +121,15 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(content_length).decode('utf-8')
         params = urllib.parse.parse_qs(body)
 
+        # Login doesn't need auth
+        if self.path == '/login':
+            self.handle_login(params)
+            return
+
+        # All other routes require authentication
+        if not self.check_auth():
+            return
+
         if self.path == '/people/add':
             self.handle_add_person(params)
         elif self.path.startswith('/person/') and '/identifier/add' in self.path:
@@ -103,7 +151,7 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
             listings_count = conn.execute("SELECT COUNT(*) as cnt FROM listing").fetchone()['cnt']
             resolved_count = conn.execute("SELECT COUNT(*) as cnt FROM listing WHERE status = 'gone'").fetchone()['cnt']
 
-        content = self.html_header("Dashboard")
+        content = self.html_header("Dashboard", authenticated=True)
         content += f"""
     <div class="card">
         <h2>Overview</h2>
@@ -138,7 +186,7 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
     def list_people(self):
         people = list_people(active_only=True)
 
-        content = self.html_header("People")
+        content = self.html_header("People", authenticated=True)
         content += "<div class='card'><h2>People</h2>"
         content += f"<a href='/people/add'><button>+ Add Person</button></a>"
         content += "<table><tr><th>Name</th><th>Country</th><th>Mode</th><th>Listings</th><th>Actions</th></tr>"
@@ -154,7 +202,7 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         self.render(content)
 
     def add_person_form(self):
-        content = self.html_header("Add Person")
+        content = self.html_header("Add Person", authenticated=True)
         content += """
     <div class="card">
         <h2>Add New Person</h2>
@@ -191,7 +239,7 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
 
         summary = get_summary(person_id)
 
-        content = self.html_header(person['legal_name'])
+        content = self.html_header(person['legal_name'], authenticated=True)
         content += f"""
     <div class="card">
         <h2>{person['legal_name']}</h2>
@@ -240,7 +288,7 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
 
-        content = self.html_header(f"Scan {person['legal_name']}")
+        content = self.html_header(f"Scan {person['legal_name']}", authenticated=True)
         content += f"""
     <div class="card">
         <h2>Scan {person['legal_name']}</h2>
@@ -257,7 +305,7 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
     def list_brokers(self):
         brokers = list_brokers()
 
-        content = self.html_header("Data Brokers")
+        content = self.html_header("Data Brokers", authenticated=True)
         content += "<div class='card'><h2>Data Brokers</h2>"
         content += "<table><tr><th>Name</th><th>Region</th><th>Optout URL</th></tr>"
 
@@ -276,7 +324,7 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
     def list_listings(self):
         listings = list_listings()
 
-        content = self.html_header("Listings")
+        content = self.html_header("Listings", authenticated=True)
         content += "<div class='card'><h2>All Listings</h2>"
         content += "<table><tr><th>Person</th><th>Broker</th><th>Status</th><th>URL</th><th>Action</th></tr>"
 
@@ -296,7 +344,7 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         self.render(content)
 
     def action_items(self):
-        content = self.html_header("Action Items")
+        content = self.html_header("Action Items", authenticated=True)
         content += "<div class='card'>"
         content += "<h2>Pending Actions</h2>"
         content += "<pre>" + report_action_items() + "</pre>"
@@ -342,6 +390,82 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         search_person(person_id)
         self.send_response(302)
         self.send_header('Location', f'/person/{person_id}')
+        self.end_headers()
+
+    def login_form(self):
+        content = """<!DOCTYPE html>
+<html>
+<head>
+    <title>Login - Takedown Tracker</title>
+    <style>
+        body { font-family: system-ui; display: flex; justify-content: center; align-items: center; height: 100vh; background: #f5f5f5; margin: 0; }
+        .login-box { background: white; padding: 40px; border-radius: 5px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); width: 300px; }
+        h1 { text-align: center; color: #333; }
+        input { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ddd; border-radius: 3px; box-sizing: border-box; }
+        button { width: 100%; padding: 10px; background: #0066cc; color: white; border: none; border-radius: 3px; cursor: pointer; font-size: 16px; }
+        button:hover { background: #0052a3; }
+        .error { color: #cc0000; text-align: center; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+    <div class="login-box">
+        <h1>🔒 Takedown Tracker</h1>
+        <form method="POST" action="/login">
+            <input type="text" name="username" placeholder="Username" required autofocus>
+            <input type="password" name="password" placeholder="Password" required>
+            <button type="submit">Login</button>
+        </form>
+        <p style="text-align: center; color: #666; font-size: 12px; margin-top: 20px;">Default: admin / admin123</p>
+    </div>
+</body>
+</html>"""
+        self.render(content)
+
+    def handle_login(self, params):
+        username = params.get('username', [''])[0]
+        password = params.get('password', [''])[0]
+
+        if verify_login(username, password):
+            token = create_session(username)
+            self.send_response(302)
+            self.send_header('Location', '/')
+            self.set_session_cookie(token)
+            self.end_headers()
+        else:
+            content = """<!DOCTYPE html>
+<html>
+<head>
+    <title>Login - Takedown Tracker</title>
+    <style>
+        body { font-family: system-ui; display: flex; justify-content: center; align-items: center; height: 100vh; background: #f5f5f5; margin: 0; }
+        .login-box { background: white; padding: 40px; border-radius: 5px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); width: 300px; }
+        h1 { text-align: center; color: #333; }
+        input { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ddd; border-radius: 3px; box-sizing: border-box; }
+        button { width: 100%; padding: 10px; background: #0066cc; color: white; border: none; border-radius: 3px; cursor: pointer; font-size: 16px; }
+        button:hover { background: #0052a3; }
+        .error { color: #cc0000; text-align: center; margin-bottom: 10px; padding: 10px; background: #ffe6e6; border-radius: 3px; }
+    </style>
+</head>
+<body>
+    <div class="login-box">
+        <h1>🔒 Takedown Tracker</h1>
+        <div class="error">Invalid username or password</div>
+        <form method="POST" action="/login">
+            <input type="text" name="username" placeholder="Username" required autofocus>
+            <input type="password" name="password" placeholder="Password" required>
+            <button type="submit">Login</button>
+        </form>
+    </div>
+</body>
+</html>"""
+            self.render(content)
+
+    def logout(self):
+        token = self.get_session_token()
+        if token:
+            invalidate_session(token)
+        self.send_response(302)
+        self.send_header('Location', '/login')
         self.end_headers()
 
     def log_message(self, format, *args):
