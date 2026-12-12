@@ -3,6 +3,7 @@ import argparse
 import sys
 from db import *
 from scraper import search_person, search_identifier
+from reports import report_person_summary, report_broker_coverage, report_identifier_status, report_csv_listings, report_action_items
 
 def cmd_list_people(args):
     people = list_people(active_only=not args.all)
@@ -62,6 +63,27 @@ def cmd_scan(args):
 def cmd_scan_id(args):
     search_identifier(args.person_id, args.identifier_id)
 
+def cmd_report_person(args):
+    print(report_person_summary(args.person_id))
+
+def cmd_report_brokers(args):
+    print(report_broker_coverage())
+
+def cmd_report_identifiers(args):
+    print(report_identifier_status())
+
+def cmd_report_csv(args):
+    csv_data = report_csv_listings(person_id=args.person_id if args.person_id else None)
+    if args.output:
+        with open(args.output, 'w') as f:
+            f.write(csv_data)
+        print(f"Exported to {args.output}")
+    else:
+        print(csv_data)
+
+def cmd_report_actions(args):
+    print(report_action_items())
+
 def main():
     parser = argparse.ArgumentParser(description="Takedown request tracker")
     subparsers = parser.add_subparsers(dest="command", help="Commands")
@@ -116,6 +138,29 @@ def main():
     scan_id_parser.add_argument("person_id", type=int)
     scan_id_parser.add_argument("identifier_id", type=int)
     scan_id_parser.set_defaults(func=cmd_scan_id)
+
+    # Report: person summary
+    report_person_parser = subparsers.add_parser("report-person", help="Detailed report for one person")
+    report_person_parser.add_argument("person_id", type=int)
+    report_person_parser.set_defaults(func=cmd_report_person)
+
+    # Report: broker coverage
+    report_brokers_parser = subparsers.add_parser("report-brokers", help="Broker coverage stats")
+    report_brokers_parser.set_defaults(func=cmd_report_brokers)
+
+    # Report: identifier status
+    report_ids_parser = subparsers.add_parser("report-ids", help="Identifier exposure by broker")
+    report_ids_parser.set_defaults(func=cmd_report_identifiers)
+
+    # Report: CSV export
+    report_csv_parser = subparsers.add_parser("report-csv", help="Export listings as CSV")
+    report_csv_parser.add_argument("-p", "--person-id", type=int, help="Filter by person")
+    report_csv_parser.add_argument("-o", "--output", help="Output file (default: stdout)")
+    report_csv_parser.set_defaults(func=cmd_report_csv)
+
+    # Report: action items
+    report_actions_parser = subparsers.add_parser("report-actions", help="Pending actions (unfiled/unresolved)")
+    report_actions_parser.set_defaults(func=cmd_report_actions)
 
     args = parser.parse_args()
     if hasattr(args, "func"):
