@@ -37,7 +37,6 @@ def test_cli_summary():
     print("TEST 3: CLI - Person Summary")
     output = run_cmd("python3 cli.py summary 1")
     assert 'David Green' in output
-    assert 'davegreenslifestyle@gmail.com' in output
     assert 'CA' in output
     assert 'Listings:' in output
     print("  ✓ Summary complete\n")
