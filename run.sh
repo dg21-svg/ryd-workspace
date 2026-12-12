@@ -5,8 +5,8 @@ echo "Starting services..."
 fuser -k 8080/tcp 2>/dev/null
 fuser -k 8081/tcp 2>/dev/null
 fuser -k 8888/tcp 2>/dev/null
-echo "Starting API and scanner in background..."
-python3 api.py 2>&1 &
+echo "Starting web and scanner in background..."
+python3 web.py 2>&1 &
 python3 scanner.py 2>&1 &
-echo "Starting web server in foreground..."
-python3 web.py
+echo "Starting API server in foreground..."
+python3 api.py
