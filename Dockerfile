@@ -16,8 +16,8 @@ RUN python3 -c "from db import init_db; init_db()" || true
 # Expose ports
 EXPOSE 8080 8081
 
-# Run both servers
+# Run servers and scanner
 RUN echo '#!/bin/sh' > /app/run.sh && \
-    echo 'python3 web.py & python3 api.py; wait' >> /app/run.sh && \
+    echo 'python3 web.py & python3 api.py & python3 scanner.py; wait' >> /app/run.sh && \
     chmod +x /app/run.sh
 CMD ["/app/run.sh"]
