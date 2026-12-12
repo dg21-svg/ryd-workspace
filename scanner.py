@@ -5,6 +5,7 @@ import threading
 from datetime import datetime, timedelta
 from db import get_db
 from scraper import search_person
+from notifications import notify_listing_found
 
 class AutoScanner:
     def __init__(self, interval_minutes=60):
@@ -93,6 +94,7 @@ class AutoScanner:
                                  result.get('url', ''), datetime.utcnow().isoformat() + 'Z')
                             )
                             print(f"  ✓ Found: {result.get('broker')} - {name}")
+                            notify_listing_found(name, result.get('broker', 'Unknown'), result.get('url', ''))
 
                     # Update last scanned
                     conn.execute(
