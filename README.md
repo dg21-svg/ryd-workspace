@@ -10,6 +10,12 @@ Complete GDPR/CCPA data broker takedown management system. Track personal data e
 - **Status Tracking**: Track each listing from found → filed → verified → resolved
 - **Reports**: Summary, coverage, identifier exposure, and action items
 - **Batch Operations**: Import/export, scan all, generate reports
+- **Web UI**: Dashboard with authentication, people management, listing tracking
+- **REST API**: JSON endpoints for programmatic access
+- **Automated Scans**: Background scanner runs every 60 minutes
+- **Email Alerts**: Notifications when new listings are found
+- **Persistent Sessions**: User sessions survive server restarts (24-hour window)
+- **Docker Ready**: One-command deployment to any server or cloud platform
 
 ## Quick Start
 
@@ -188,26 +194,38 @@ python3 web.py            # Spot-check web UI
 
 ## Deployment
 
-### Docker
-```dockerfile
-FROM python:3.11
-WORKDIR /app
-COPY . .
-RUN python3 setup.py
-CMD ["python3", "web.py"]
+### Local Docker
+```bash
+docker-compose up -d
+# Web UI: http://localhost:8080 (admin/admin123)
+# API: http://localhost:8081
 ```
 
+See [DOCKER.md](DOCKER.md) for full Docker setup with notifications.
+
+### Production (Railway)
+```bash
+# See RAILWAY.md for step-by-step deployment
+# 5-minute setup with auto-scaling, monitoring, custom domain
+```
+
+See [RAILWAY.md](RAILWAY.md) for Railway deployment guide.
+
 ### Environment Variables
-- `DB_PATH`: Database location (default: takedown.db)
-- `WEB_PORT`: Web server port (default: 8080)
+- `TAKEDOWN_PASSWORD`: Web UI login password
+- `NOTIFICATIONS_SMTP_SERVER`: SMTP server for email alerts
+- `NOTIFICATIONS_SMTP_PORT`: SMTP port (default: 587)
+- `NOTIFICATIONS_SMTP_USER`: SMTP username
+- `NOTIFICATIONS_SMTP_PASSWORD`: SMTP password or API key
+- `NOTIFICATIONS_ALERT_EMAIL`: Email to receive notifications
 
 ## Limitations & Future Work
 
 - **Scraper Coverage**: Currently mock + basic HTTP only. Real scrapers need Playwright (included as scaffolds).
 - **Broker Selection**: 10 known brokers in test data. Expand as needed.
-- **Authentication**: Web UI has no login. Add for multi-user environments.
-- **API**: No REST API yet. Can add FastAPI wrapper.
-- **Notifications**: No email/Slack alerts. Can add for status changes.
+- **Multi-user**: Web UI uses single password. Add per-user accounts for teams.
+- **Slack Integration**: Email notifications working. Slack webhooks can be added.
+- **Auto-takedown**: Currently manual takedown requests. Can automate with broker APIs.
 - **Legal**: Ensure compliance with broker ToS, GDPR, CCPA when deploying.
 
 ## License
