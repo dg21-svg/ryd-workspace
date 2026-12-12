@@ -9,7 +9,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy application files
 COPY *.py ./
-COPY schema.sql ./
 
 # Initialize database
 RUN python3 -c "from db import init_db; init_db()" || true
@@ -18,4 +17,7 @@ RUN python3 -c "from db import init_db; init_db()" || true
 EXPOSE 8080 8081
 
 # Run both servers
-CMD python3 web.py & python3 api.py & wait
+RUN echo '#!/bin/sh' > /app/run.sh && \
+    echo 'python3 web.py & python3 api.py; wait' >> /app/run.sh && \
+    chmod +x /app/run.sh
+CMD ["/app/run.sh"]

@@ -586,7 +586,7 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         pass  # silence logging
 
 def run_server(port=8080):
-    server = http.server.HTTPServer(('localhost', port), TakedownHandler)
+    server = http.server.HTTPServer(('0.0.0.0', port), TakedownHandler)
     print(f"🌐 Takedown tracker web UI running at http://localhost:{port}")
     print(f"   Dashboard: http://localhost:{port}/")
     try:

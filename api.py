@@ -221,7 +221,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
 
 def run_api(port=8081):
     """Run API server."""
-    server = http.server.HTTPServer(('localhost', port), APIHandler)
+    server = http.server.HTTPServer(('0.0.0.0', port), APIHandler)
     print(f"🌐 Takedown Tracker API running at http://localhost:{port}")
     print(f"   Documentation:")
     print(f"     GET  /api/people                    - List people")
