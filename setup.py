@@ -78,6 +78,14 @@ def init_db():
     """)
 
     cursor.execute("""
+    CREATE TABLE session (
+      token TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      created_at_utc TEXT NOT NULL
+    )
+    """)
+
+    cursor.execute("""
     CREATE TABLE broker (
       id INTEGER PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,

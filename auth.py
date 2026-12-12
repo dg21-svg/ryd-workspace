@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 import hashlib
 import secrets
-import time
 import os
 from typing import Optional
+from datetime import datetime, timedelta
 
-SESSIONS = {}  # token -> (username, created_at)
 SESSION_TIMEOUT = 86400  # 24 hours
 DEFAULT_PASSWORD = os.environ.get('TAKEDOWN_PASSWORD', 'admin123')
 
@@ -19,22 +18,40 @@ def verify_login(username: str, password: str) -> bool:
     return False
 
 def create_session(username: str) -> str:
-    """Create and store a session token."""
+    """Create and store a session token in database."""
+    from db import get_db
     token = secrets.token_urlsafe(32)
-    SESSIONS[token] = (username, time.time())
+    now = datetime.utcnow().isoformat() + "Z"
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO session (token, username, created_at_utc) VALUES (?, ?, ?)",
+            (token, username, now)
+        )
+        conn.commit()
     return token
 
 def verify_session(token: Optional[str]) -> Optional[str]:
     """Verify session token and return username, or None if invalid."""
-    if not token or token not in SESSIONS:
+    if not token:
         return None
-    username, created_at = SESSIONS[token]
-    if time.time() - created_at > SESSION_TIMEOUT:
-        del SESSIONS[token]
-        return None
-    return username
+
+    from db import get_db
+    cutoff = (datetime.utcnow() - timedelta(seconds=SESSION_TIMEOUT)).isoformat() + "Z"
+
+    with get_db() as conn:
+        # Clean up expired sessions
+        conn.execute("DELETE FROM session WHERE created_at_utc < ?", (cutoff,))
+        conn.commit()
+
+        # Check if token is valid
+        row = conn.execute(
+            "SELECT username FROM session WHERE token = ?", (token,)
+        ).fetchone()
+        return row['username'] if row else None
 
 def invalidate_session(token: str):
     """Remove a session token."""
-    if token in SESSIONS:
-        del SESSIONS[token]
+    from db import get_db
+    with get_db() as conn:
+        conn.execute("DELETE FROM session WHERE token = ?", (token,))
+        conn.commit()
