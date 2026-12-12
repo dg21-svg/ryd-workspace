@@ -141,10 +141,13 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         content = self.html_header("People")
         content += "<div class='card'><h2>People</h2>"
         content += f"<a href='/people/add'><button>+ Add Person</button></a>"
-        content += "<table><tr><th>Name</th><th>Country</th><th>Mode</th><th>Action</th></tr>"
+        content += "<table><tr><th>Name</th><th>Country</th><th>Mode</th><th>Listings</th><th>Actions</th></tr>"
 
         for p in people:
-            content += f"<tr><td><a href='/person/{p['id']}'>{p['legal_name']}</a></td><td>{p['residency_country']}</td><td>{p['anonymity_mode']}</td><td><a href='/person/{p['id']}'>View</a></td></tr>"
+            with get_db() as conn:
+                count = conn.execute("SELECT COUNT(*) as cnt FROM listing WHERE person_id = ?", (p['id'],)).fetchone()['cnt']
+            content += f"<tr><td><a href='/person/{p['id']}'>{p['legal_name']}</a></td><td>{p['residency_country']}</td><td>{p['anonymity_mode']}</td><td>{count}</td>"
+            content += f"<td><a href='/person/{p['id']}'>View</a> | <a href='/scan/{p['id']}'>Scan</a></td></tr>"
 
         content += "</table></div>"
         content += self.html_footer()

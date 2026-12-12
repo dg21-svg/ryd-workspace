@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import sys
+import csv
 from db import *
 from scraper import search_person, search_identifier
 from reports import report_person_summary, report_broker_coverage, report_identifier_status, report_csv_listings, report_action_items
@@ -84,6 +85,91 @@ def cmd_report_csv(args):
 def cmd_report_actions(args):
     print(report_action_items())
 
+def cmd_import_csv(args):
+    """Import people and identifiers from CSV."""
+    if not args.file:
+        print("Error: --file required")
+        return
+
+    count = 0
+    try:
+        with open(args.file, 'r') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                person_id = add_person(
+                    row.get('name', ''),
+                    row.get('country', 'US'),
+                    row.get('region'),
+                    row.get('timezone', 'UTC')
+                )
+
+                # Add identifiers if present
+                for kind in ['email', 'phone', 'ssn', 'address']:
+                    value = row.get(kind, '').strip()
+                    if value:
+                        try:
+                            add_identifier(person_id, kind, value)
+                        except:
+                            pass
+
+                count += 1
+                print(f"✓ Imported: {row.get('name', 'Unknown')}")
+
+        print(f"\nImported {count} people")
+    except Exception as e:
+        print(f"Error: {e}")
+
+def cmd_export_csv(args):
+    """Export all data to CSV files."""
+    with get_db() as conn:
+        # Export people
+        people = list_people(active_only=False)
+        with open('export_people.csv', 'w', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=['id', 'name', 'country', 'region', 'timezone', 'mode', 'active'])
+            writer.writeheader()
+            for p in people:
+                writer.writerow({
+                    'id': p['id'],
+                    'name': p['legal_name'],
+                    'country': p['residency_country'],
+                    'region': p['residency_region'],
+                    'timezone': p['timezone'],
+                    'mode': p['anonymity_mode'],
+                    'active': p['active']
+                })
+
+        # Export listings
+        with open('export_listings.csv', 'w', newline='') as f:
+            f.write(report_csv_listings())
+
+        print("✓ Exported to export_people.csv and export_listings.csv")
+
+def cmd_batch_scan(args):
+    """Scan all active people."""
+    people = list_people(active_only=True)
+    print(f"Scanning {len(people)} people...\n")
+
+    for p in people:
+        print(f"Scanning {p['legal_name']}...")
+        search_person(p['id'])
+        print()
+
+def cmd_stats(args):
+    """Show system statistics."""
+    with get_db() as conn:
+        people = conn.execute("SELECT COUNT(*) as cnt FROM person WHERE active = 1").fetchone()['cnt']
+        listings = conn.execute("SELECT COUNT(*) as cnt FROM listing").fetchone()['cnt']
+        resolved = conn.execute("SELECT COUNT(*) as cnt FROM listing WHERE status = 'gone'").fetchone()['cnt']
+        pending = conn.execute("SELECT COUNT(*) as cnt FROM listing WHERE status IN ('found', 'pending_verify')").fetchone()['cnt']
+        brokers = conn.execute("SELECT COUNT(*) as cnt FROM broker").fetchone()['cnt']
+
+        print("\n📊 STATISTICS")
+        print(f"  Active People: {people}")
+        print(f"  Total Brokers: {brokers}")
+        print(f"  Listings Found: {listings}")
+        print(f"  Resolved: {resolved} ({100*resolved//listings if listings else 0}%)")
+        print(f"  Pending Action: {pending}\n")
+
 def main():
     parser = argparse.ArgumentParser(description="Takedown request tracker")
     subparsers = parser.add_subparsers(dest="command", help="Commands")
@@ -161,6 +247,23 @@ def main():
     # Report: action items
     report_actions_parser = subparsers.add_parser("report-actions", help="Pending actions (unfiled/unresolved)")
     report_actions_parser.set_defaults(func=cmd_report_actions)
+
+    # Import CSV
+    import_parser = subparsers.add_parser("import-csv", help="Import people from CSV")
+    import_parser.add_argument("-f", "--file", required=True, help="CSV file (columns: name, country, region, timezone, email, phone, ssn, address)")
+    import_parser.set_defaults(func=cmd_import_csv)
+
+    # Export CSV
+    export_parser = subparsers.add_parser("export-csv", help="Export all data to CSV files")
+    export_parser.set_defaults(func=cmd_export_csv)
+
+    # Batch scan
+    batch_parser = subparsers.add_parser("batch-scan", help="Scan all active people")
+    batch_parser.set_defaults(func=cmd_batch_scan)
+
+    # Stats
+    stats_parser = subparsers.add_parser("stats", help="Show system statistics")
+    stats_parser.set_defaults(func=cmd_stats)
 
     args = parser.parse_args()
     if hasattr(args, "func"):
