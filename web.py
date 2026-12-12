@@ -278,13 +278,18 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
 
         content = self.html_header("Listings")
         content += "<div class='card'><h2>All Listings</h2>"
-        content += "<table><tr><th>Person</th><th>Broker</th><th>Status</th><th>URL</th></tr>"
+        content += "<table><tr><th>Person</th><th>Broker</th><th>Status</th><th>URL</th><th>Action</th></tr>"
 
         for l in listings:
-            content += f"<tr><td>{l['legal_name']}</td><td>{l['broker_name']}</td>"
+            content += f"<tr><td><a href='/person/{l['person_id']}'>{l['legal_name']}</a></td><td>{l['broker_name']}</td>"
             status_class = f"status-{l['status']}"
             content += f"<td class='{status_class}'>{l['status']}</td>"
-            content += f"<td><a href='{l['url']}'>{l['url'][:40]}...</a></td></tr>"
+            content += f"<td><a href='{l['url']}' target='_blank'>{l['url'][:40]}...</a></td>"
+            if l['status'] != 'gone':
+                content += f"<td><a href='/listing/resolve/{l['id']}'>Mark Resolved</a></td>"
+            else:
+                content += "<td>✓ Resolved</td>"
+            content += "</tr>"
 
         content += "</table></div>"
         content += self.html_footer()
