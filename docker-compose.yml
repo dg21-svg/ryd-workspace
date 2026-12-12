@@ -1,0 +1,34 @@
+version: '3.8'
+
+services:
+  takedown-tracker:
+    build: .
+    ports:
+      - "8080:8080"
+      - "8081:8081"
+    environment:
+      - TAKEDOWN_PASSWORD=${TAKEDOWN_PASSWORD:-admin123}
+      - NOTIFICATIONS_SMTP_SERVER=${NOTIFICATIONS_SMTP_SERVER:-}
+      - NOTIFICATIONS_SMTP_PORT=${NOTIFICATIONS_SMTP_PORT:-587}
+      - NOTIFICATIONS_SMTP_USER=${NOTIFICATIONS_SMTP_USER:-}
+      - NOTIFICATIONS_SMTP_PASSWORD=${NOTIFICATIONS_SMTP_PASSWORD:-}
+      - NOTIFICATIONS_ALERT_EMAIL=${NOTIFICATIONS_ALERT_EMAIL:-}
+    volumes:
+      - ./takedown.db:/app/takedown.db
+      - ./data:/app/data
+    restart: unless-stopped
+    container_name: takedown-tracker
+
+  # Optional: SQLite Browser for database inspection
+  sqlite-web:
+    image: coleifer/sqlite-web:latest
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./takedown.db:/db
+    environment:
+      - SQLITE_DATABASE=takedown.db
+    depends_on:
+      - takedown-tracker
+    restart: unless-stopped
+    container_name: takedown-tracker-db-browser

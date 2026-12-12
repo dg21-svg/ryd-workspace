@@ -5,6 +5,7 @@ from db import *
 from reports import report_person_summary, report_action_items
 from scraper import search_person
 from auth import verify_session, create_session, verify_login, invalidate_session
+from notifications import notify_listing_resolved, notify_listing_found, notify_scan_complete
 
 class TakedownHandler(http.server.BaseHTTPRequestHandler):
 
@@ -138,6 +139,8 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/listing/resolve/'):
             listing_id = int(self.path.split('/')[-1])
             self.handle_resolve_listing(listing_id, params)
+        elif self.path == '/listings/bulk':
+            self.handle_bulk_listings(params)
         elif self.path.startswith('/scan/'):
             person_id = int(self.path.split('/')[-1])
             self.handle_scan(person_id, params)
@@ -184,11 +187,31 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         self.render(content)
 
     def list_people(self):
+        query_string = urllib.parse.urlparse(self.path).query
+        params = urllib.parse.parse_qs(query_string)
+        search = params.get('search', [''])[0]
+        country_filter = params.get('country', [''])[0]
+
         people = list_people(active_only=True)
+        if search:
+            people = [p for p in people if search.lower() in p['legal_name'].lower()]
+        if country_filter:
+            people = [p for p in people if p['residency_country'] == country_filter]
 
         content = self.html_header("People", authenticated=True)
         content += "<div class='card'><h2>People</h2>"
         content += f"<a href='/people/add'><button>+ Add Person</button></a>"
+
+        # Search and filter form
+        content += f"""
+        <form method="GET" action="/people" style="margin-top: 15px; margin-bottom: 15px;">
+            <input type="text" name="search" placeholder="Search by name..." value="{search}" style="max-width: 300px;">
+            <input type="text" name="country" placeholder="Filter by country..." value="{country_filter}" style="max-width: 150px;">
+            <button type="submit">Filter</button>
+            {f'<a href="/people"><button type="button">Clear</button></a>' if search or country_filter else ''}
+        </form>
+        """
+
         content += "<table><tr><th>Name</th><th>Country</th><th>Mode</th><th>Listings</th><th>Actions</th></tr>"
 
         for p in people:
@@ -303,10 +326,30 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         self.render(content)
 
     def list_brokers(self):
+        query_string = urllib.parse.urlparse(self.path).query
+        params = urllib.parse.parse_qs(query_string)
+        search = params.get('search', [''])[0]
+        region_filter = params.get('region', [''])[0]
+
         brokers = list_brokers()
+        if search:
+            brokers = [b for b in brokers if search.lower() in b['name'].lower()]
+        if region_filter:
+            brokers = [b for b in brokers if b['operator_region'] == region_filter]
 
         content = self.html_header("Data Brokers", authenticated=True)
         content += "<div class='card'><h2>Data Brokers</h2>"
+
+        # Search and filter form
+        content += f"""
+        <form method="GET" action="/brokers" style="margin-bottom: 15px;">
+            <input type="text" name="search" placeholder="Search by name..." value="{search}" style="max-width: 300px;">
+            <input type="text" name="region" placeholder="Filter by region..." value="{region_filter}" style="max-width: 150px;">
+            <button type="submit">Filter</button>
+            {f'<a href="/brokers"><button type="button">Clear</button></a>' if search or region_filter else ''}
+        </form>
+        """
+
         content += "<table><tr><th>Name</th><th>Region</th><th>Optout URL</th></tr>"
 
         for b in brokers:
@@ -322,24 +365,66 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         self.render(content)
 
     def list_listings(self):
+        query_string = urllib.parse.urlparse(self.path).query
+        params = urllib.parse.parse_qs(query_string)
+        status_filter = params.get('status', [''])[0]
+        search = params.get('search', [''])[0]
+
         listings = list_listings()
+        if status_filter and status_filter != 'all':
+            listings = [l for l in listings if l['status'] == status_filter]
+        if search:
+            listings = [l for l in listings if search.lower() in l['legal_name'].lower() or search.lower() in l['broker_name'].lower()]
 
         content = self.html_header("Listings", authenticated=True)
         content += "<div class='card'><h2>All Listings</h2>"
-        content += "<table><tr><th>Person</th><th>Broker</th><th>Status</th><th>URL</th><th>Action</th></tr>"
 
-        for l in listings:
-            content += f"<tr><td><a href='/person/{l['person_id']}'>{l['legal_name']}</a></td><td>{l['broker_name']}</td>"
-            status_class = f"status-{l['status']}"
-            content += f"<td class='{status_class}'>{l['status']}</td>"
-            content += f"<td><a href='{l['url']}' target='_blank'>{l['url'][:40]}...</a></td>"
-            if l['status'] != 'gone':
-                content += f"<td><a href='/listing/resolve/{l['id']}'>Mark Resolved</a></td>"
-            else:
-                content += "<td>✓ Resolved</td>"
-            content += "</tr>"
+        # Search and filter form
+        content += f"""
+        <form method="GET" action="/listings" style="margin-bottom: 15px;">
+            <input type="text" name="search" placeholder="Search by person/broker..." value="{search}" style="max-width: 300px;">
+            <select name="status" style="max-width: 150px;">
+                <option value="">All Statuses</option>
+                <option value="found" {'selected' if status_filter == 'found' else ''}>Found</option>
+                <option value="pending" {'selected' if status_filter == 'pending' else ''}>Pending</option>
+                <option value="gone" {'selected' if status_filter == 'gone' else ''}>Resolved</option>
+            </select>
+            <button type="submit">Filter</button>
+            {f'<a href="/listings"><button type="button">Clear</button></a>' if search or status_filter else ''}
+        </form>
+        """
 
-        content += "</table></div>"
+        if listings:
+            # Bulk actions form
+            content += """
+            <form method="POST" action="/listings/bulk" id="bulk_form" style="margin-bottom: 15px;">
+                <label>
+                    <input type="checkbox" id="select_all" onclick="document.querySelectorAll('input[name=listing_ids]').forEach(c => c.checked = this.checked)">
+                    Select All
+                </label>
+                <button type="submit" name="action" value="mark_resolved" style="margin-left: 20px;">Mark Selected as Resolved</button>
+            </form>
+            """
+
+            content += "<table><tr><th><input type='checkbox' id='select_all_header'></th><th>Person</th><th>Broker</th><th>Status</th><th>URL</th><th>Action</th></tr>"
+
+            for l in listings:
+                content += f"<tr><td><input type='checkbox' name='listing_ids' value='{l['id']}' form='bulk_form'></td>"
+                content += f"<td><a href='/person/{l['person_id']}'>{l['legal_name']}</a></td><td>{l['broker_name']}</td>"
+                status_class = f"status-{l['status']}"
+                content += f"<td class='{status_class}'>{l['status']}</td>"
+                content += f"<td><a href='{l['url']}' target='_blank'>{l['url'][:40]}...</a></td>"
+                if l['status'] != 'gone':
+                    content += f"<td><a href='/listing/resolve/{l['id']}'>Mark Resolved</a></td>"
+                else:
+                    content += "<td>✓ Resolved</td>"
+                content += "</tr>"
+
+            content += "</table>"
+        else:
+            content += "<p>No listings found.</p>"
+
+        content += "</div>"
         content += self.html_footer()
         self.render(content)
 
@@ -381,7 +466,14 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
 
     def handle_resolve_listing(self, listing_id, params):
+        with get_db() as conn:
+            listing = conn.execute("SELECT * FROM listing WHERE id = ?", (listing_id,)).fetchone()
+            person = conn.execute("SELECT legal_name FROM person WHERE id = ?", (listing['person_id'],)).fetchone()
+            broker = conn.execute("SELECT name FROM broker WHERE id = ?", (listing['broker_id'],)).fetchone()
+
         update_listing_status(listing_id, 'gone')
+        notify_listing_resolved(person['legal_name'], broker['name'], listing['url'])
+
         self.send_response(302)
         self.send_header('Location', '/')
         self.end_headers()
@@ -390,6 +482,28 @@ class TakedownHandler(http.server.BaseHTTPRequestHandler):
         search_person(person_id)
         self.send_response(302)
         self.send_header('Location', f'/person/{person_id}')
+        self.end_headers()
+
+    def handle_bulk_listings(self, params):
+        listing_ids = params.get('listing_ids', [])
+        action = params.get('action', [''])[0]
+
+        if action == 'mark_resolved':
+            for listing_id in listing_ids:
+                try:
+                    lid = int(listing_id)
+                    with get_db() as conn:
+                        listing = conn.execute("SELECT * FROM listing WHERE id = ?", (lid,)).fetchone()
+                        person = conn.execute("SELECT legal_name FROM person WHERE id = ?", (listing['person_id'],)).fetchone()
+                        broker = conn.execute("SELECT name FROM broker WHERE id = ?", (listing['broker_id'],)).fetchone()
+
+                    update_listing_status(lid, 'gone')
+                    notify_listing_resolved(person['legal_name'], broker['name'], listing['url'])
+                except (ValueError, TypeError):
+                    pass
+
+        self.send_response(302)
+        self.send_header('Location', '/listings')
         self.end_headers()
 
     def login_form(self):

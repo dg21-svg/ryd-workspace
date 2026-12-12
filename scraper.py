@@ -87,6 +87,39 @@ class BeenVerifiedScraper(Scraper):
         # Requires account/payment - stubbed
         return []
 
+class TruthFinderScraper(Scraper):
+    """TruthFinder - requires browser automation for real data."""
+    def search(self, identifier: str, kind: str) -> List[ListingResult]:
+        # To implement: use playwright with TruthFinder search
+        # pip install playwright && playwright install chromium
+        # Then use: https://www.truthfinder.com/search/results?name=...
+        return []
+
+class CheckPeopleScraper(Scraper):
+    """CheckPeople - premium service, requires API key."""
+    def search(self, identifier: str, kind: str) -> List[ListingResult]:
+        # API: https://api.checkpeople.com/v1/search?email=...
+        # Requires auth - implement if API key available
+        return []
+
+class PeopleSearchScraper(Scraper):
+    """PeopleSearch.com - search API when available."""
+    def search(self, identifier: str, kind: str) -> List[ListingResult]:
+        if kind != "email":
+            return []
+        try:
+            search_url = f"https://www.peoplesearch.com/?email={urllib.parse.quote(identifier)}"
+            req = urllib.request.Request(search_url, headers={
+                'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'
+            })
+            with urllib.request.urlopen(req, timeout=5) as response:
+                html = response.read().decode('utf-8', errors='ignore')
+                if 'profile' in html.lower() or 'found' in html.lower():
+                    return [ListingResult("PeopleSearch", search_url, f"Found on {kind}")]
+        except Exception:
+            pass
+        return []
+
 class LocalDBScraper(Scraper):
     """Mock scraper for testing - searches local DB for demo."""
     def search(self, identifier: str, kind: str) -> List[ListingResult]:
@@ -100,9 +133,12 @@ def get_all_scrapers() -> List[Scraper]:
     return [
         WhitepagesFreeScraper("Whitepages"),
         PeopleFaceScraper("PeopleFace"),
+        PeopleSearchScraper("PeopleSearch"),
         LocalDBScraper("Demo"),
-        # FastPeopleSearchScraper("FastPeopleSearch"),  # TODO: needs playwright
-        # BeenVerifiedScraper("BeenVerified"),  # TODO: needs account
+        # FastPeopleSearchScraper("FastPeopleSearch"),  # Requires Playwright
+        # TruthFinderScraper("TruthFinder"),  # Requires Playwright
+        # BeenVerifiedScraper("BeenVerified"),  # Requires auth
+        # CheckPeopleScraper("CheckPeople"),  # Requires auth
     ]
 
 def search_identifier(person_id: int, identifier_id: int):
